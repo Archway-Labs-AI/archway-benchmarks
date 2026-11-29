@@ -3,7 +3,7 @@
 Uses pinned prebuilt CPython images instead of upstream's moving pyenv branches.
 Corpus version families and install hooks remain explicit inputs. Failed builds
 are retained outcomes, not successful empty scores. Each invocation is a fresh
-attempt directory; completed images are shared by both engine revisions.
+attempt directory; completed images can be reused across engine revisions.
 """
 from __future__ import annotations
 
