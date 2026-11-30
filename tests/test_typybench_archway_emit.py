@@ -1228,21 +1228,6 @@ def analyze_source(source, module_name):
     assert "TimeoutExpired" in profile["analyze_source"]["error"]
 
 
-def test_hosted_unsupported_options_reject_before_replacing_predictions(tmp_path):
-    predictions = tmp_path / 'predictions' / 'fixture'
-    predictions.mkdir(parents=True)
-    retained = predictions / 'existing.py'
-    retained.write_text('existing output\n')
-    try:
-        emit_archway_predictions(repo_name='fixture', untyped_root=tmp_path / 'missing',
-            predictions_root=predictions.parent, session_engine=object(), body_labels=('selected',))
-    except ValueError as exc:
-        assert 'body_labels' in str(exc)
-    else:
-        raise AssertionError('hosted diagnostics must reject')
-    assert retained.read_text() == 'existing output\n'
-
-
 def test_shared_repository_layout_retains_packages_and_excludes_unrelated_trees(tmp_path):
     package = tmp_path / 'library'
     package.mkdir()
@@ -1254,31 +1239,6 @@ def test_shared_repository_layout_retains_packages_and_excludes_unrelated_trees(
     assert {emit_module._module_name(tmp_path, path) for path in emit_module._analysis_paths(tmp_path)} == {
         'library', 'library.values',
     }
-
-
-@pytest.mark.parametrize("link_kind", ["file", "directory"])
-def test_hosted_escaping_source_preserves_existing_predictions(tmp_path, link_kind):
-
-    root = tmp_path / 'repository'
-    root.mkdir()
-    outside = tmp_path / 'private'
-    outside.mkdir()
-    secret = outside / 'outside.py'
-    secret.write_text('PRIVATE_MARKER = 42\n')
-    (root / 'setup.py').write_text('pass\n')
-    if link_kind == 'file':
-        (root / 'linked.py').symlink_to(secret)
-    else:
-        (root / 'src').symlink_to(outside, target_is_directory=True)
-    predictions = tmp_path / 'predictions' / 'fixture'
-    predictions.mkdir(parents=True)
-    retained = predictions / 'existing.py'
-    retained.write_text('existing output\n')
-    with pytest.raises(ValueError, match='source path escapes selected root'):
-        emit_archway_predictions(repo_name='fixture', untyped_root=root,
-            predictions_root=predictions.parent, session_engine=object())
-    assert retained.read_text() == 'existing output\n'
-    assert not (predictions / 'linked.py').exists()
 
 
 def test_large_module_manifest_reaches_worker_without_using_argv(tmp_path, monkeypatch):
@@ -1309,3 +1269,39 @@ def test_large_module_manifest_reaches_worker_without_using_argv(tmp_path, monke
         runner=(sys.executable,), timeout=10)
     assert result == {'ok': True, 'manifest': expected}
     assert len(manifests) == 1 and not manifests[0].exists()
+
+
+def test_failure_readback_preserves_summary_identity_and_diagnostic_errors():
+    # Execute the actual isolated worker helper without importing its engine.
+    outer = ast.parse(inspect.getsource(_run_successor_repo_probe))
+    worker = next(
+        node.value.value for node in ast.walk(outer)
+        if isinstance(node, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "probe" for t in node.targets)
+    )
+    helper = next(
+        node for node in ast.parse(worker).body
+        if isinstance(node, ast.FunctionDef) and node.name == "failure_runtime_evidence"
+    )
+    def unavailable_scheduler(session):
+        raise RuntimeError("scheduler unavailable")
+    namespace = {"bounded_scheduler_snapshot": unavailable_scheduler}
+    exec(compile(ast.Module(body=[helper], type_ignores=[]), "worker", "exec"), namespace)
+    read = namespace["failure_runtime_evidence"]
+
+    class Session:
+        def invocation_summary_telemetry(self):
+            return ({"application_context": "context-1", "body_display_name": "pkg.fn"},)
+
+    evidence = read(Session(), True)
+    assert evidence["invocation_summaries"][0]["body_display_name"] == "pkg.fn"
+    assert evidence["diagnostic_errors"] == {"scheduler": "RuntimeError: scheduler unavailable"}
+    assert "invocation_summaries" not in read(Session(), False)
+
+    class FailedSession:
+        def invocation_summary_telemetry(self):
+            raise ValueError("telemetry unavailable")
+
+    assert read(FailedSession(), True)["diagnostic_errors"]["invocation_summaries"] == (
+        "ValueError: telemetry unavailable"
+    )

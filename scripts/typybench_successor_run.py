@@ -115,6 +115,10 @@ def main() -> None:
     parser.add_argument("engine_worktree", type=Path)
     parser.add_argument("--repo", action="append", dest="repos")
     parser.add_argument(
+        "--python-executable", type=Path,
+        help="Explicit worker interpreter; otherwise use the engine Hatch environment.",
+    )
+    parser.add_argument(
         "--partition",
         choices=("all", "development", "holdout"),
         default="all",
@@ -133,6 +137,14 @@ def main() -> None:
     parser.add_argument("--max-total-seconds", type=int, default=14_400)
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument(
+        "--engine-revision",
+        help="the engine commit, for an engine tree without git metadata (such as an exported archive)",
+    )
+    parser.add_argument(
+        "--benchmarks-revision",
+        help="this repository's commit, for a tree without git metadata",
+    )
+    parser.add_argument(
         "--continue-after-incomplete",
         action="store_true",
         help=(
@@ -141,6 +153,17 @@ def main() -> None:
         ),
     )
     args = parser.parse_args()
+    if args.python_executable is not None and not args.python_executable.is_file():
+        parser.error("--python-executable must name an existing interpreter")
+    runner = (
+        (str(args.python_executable.absolute()),)
+        if args.python_executable is not None else ("hatch", "run", "python")
+    )
+    execution_configuration = {
+        "runner": list(runner),
+        "timeout_per_repo": args.timeout_per_repo,
+        "progress_timeout_seconds": args.body_timeout,
+    }
 
     def interrupt_run(_signum, _frame):
         raise KeyboardInterrupt
@@ -184,8 +207,8 @@ def main() -> None:
     args.output_root.mkdir(parents=True, exist_ok=True)
     predictions_root = args.output_root / "predictions"
     manifest_path = args.output_root / "manifest.json"
-    engine_revision = _git_revision(args.engine_worktree)
-    harness_revision = _git_revision(Path(__file__).resolve().parents[1])
+    engine_revision = args.engine_revision or _git_revision(args.engine_worktree)
+    harness_revision = args.benchmarks_revision or _git_revision(Path(__file__).resolve().parents[1])
     if manifest_path.exists() and not args.no_resume:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         expected_revisions = {
@@ -193,6 +216,7 @@ def main() -> None:
             "harness_revision": harness_revision,
             "partition": args.partition,
             "selected_repositories": repos,
+            "execution_configuration": execution_configuration,
         }
         mismatches = {
             name: (manifest.get(name), expected)
@@ -221,6 +245,7 @@ def main() -> None:
             # change between checkpoint attempts; revision pins alone cannot
             # prove that a resumed aggregate represents the same run.
             "selected_repositories": repos,
+            "execution_configuration": execution_configuration,
             "repositories": {},
         }
 
@@ -279,6 +304,7 @@ def main() -> None:
                 untyped_root=source_root,
                 predictions_root=predictions_root,
                 engine_worktree=args.engine_worktree,
+                runner=runner,
                 timeout=max(
                     1, min(args.timeout_per_repo, int(remaining_total))
                 ),
