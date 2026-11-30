@@ -839,6 +839,22 @@ def _module_name(root: Path, path: Path):
         parts.pop()
     return ".".join(parts) or "__init__"
 
+def _probe_exit_error(probe: str, returncode: int) -> str:
+    """Describe a probe that exited unsuccessfully.
+
+    A negative return code means the probe was terminated by a signal, for
+    example by the kernel when its memory limit was reached; that is reported
+    as `killed` so it is not mistaken for an error the engine raised.
+    """
+    if returncode < 0:
+        try:
+            name = signal.Signals(-returncode).name
+        except ValueError:
+            name = str(-returncode)
+        return f"{probe} killed: signal={name}"
+    return f"{probe} failed: exit={returncode}"
+
+
 def _run_successor_repo_probe(
     *,
     engine_worktree: Path,
@@ -2315,7 +2331,7 @@ os._exit(0)
     if proc.returncode != 0:
         return {
             "ok": False,
-            "error": f"engine probe failed: exit={proc.returncode}",
+            "error": _probe_exit_error("engine probe", proc.returncode),
             "trace_tail": stderr[-2400:],
             "analysis_summary": _probe_progress(stderr),
         }
@@ -2495,7 +2511,7 @@ print(json.dumps(out, sort_keys=True))
     if proc.returncode != 0:
         return {
             "ok": False,
-            "error": f"engine probe failed: exit={proc.returncode}",
+            "error": _probe_exit_error("engine probe", proc.returncode),
             "trace_tail": stderr[-1200:],
         }
     for line in reversed(stdout.splitlines()):
@@ -2767,7 +2783,7 @@ print(json.dumps(out, sort_keys=True))
             "ok": False,
             "phase": phase,
             "seconds": round(time.monotonic() - started, 6),
-            "error": f"runtime phase probe failed: exit={proc.returncode}",
+            "error": _probe_exit_error("runtime phase probe", proc.returncode),
             "trace_tail": stderr[-2000:],
         }
     for line in reversed(stdout.splitlines()):
@@ -2857,7 +2873,7 @@ print(json.dumps(out, sort_keys=True))
             "ok": False,
             "file": str(source_path),
             "module_name": module_name,
-            "error": f"translation trace probe failed: exit={proc.returncode}",
+            "error": _probe_exit_error("translation trace probe", proc.returncode),
             "trace_tail": stderr[-2000:],
         }
     for line in reversed(stdout.splitlines()):

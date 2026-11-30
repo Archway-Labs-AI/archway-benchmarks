@@ -59,6 +59,10 @@ def _stats_record(stats, elapsed: float) -> dict[str, object]:
         ),
         None,
     )
+    probe_killed = any(
+        str(failure.get("error", "")).startswith("engine probe killed:")
+        for failure in stats.failures
+    )
     probe_failure = next((
         failure for failure in stats.failures
         if str(failure.get("error", "")).startswith((
@@ -70,7 +74,8 @@ def _stats_record(stats, elapsed: float) -> dict[str, object]:
     )
     return {
         "status": (
-            "failed" if probe_failure is not None
+            "killed" if probe_killed
+            else "failed" if probe_failure is not None
             else "timed_out" if analysis_timeout
             else "complete" if not stats.failures else "partial"
         ),

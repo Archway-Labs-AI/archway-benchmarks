@@ -79,7 +79,7 @@ def _eligible_repositories(
     if include_partial:
         accepted.add("partial")
     if include_incomplete:
-        accepted.update({"partial", "timed_out", "failed"})
+        accepted.update({"partial", "timed_out", "failed", "killed"})
     return sorted(
         name
         for name, record in records.items()

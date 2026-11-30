@@ -52,6 +52,37 @@ def test_complete_analysis_remains_complete() -> None:
     assert record["status"] == "complete"
 
 
+def _failed_stats(error):
+    stats = _stats({"timed_out_body": False})
+    stats.failures = ({"file": "<repository>", "error": error},)
+    return stats
+
+
+def test_killed_probe_is_distinct_from_a_failed_probe() -> None:
+    killed = _RUNNER._stats_record(
+        _failed_stats("engine probe killed: signal=SIGKILL"), 5.0)
+    failed = _RUNNER._stats_record(
+        _failed_stats("engine probe failed: exit=1"), 5.0)
+
+    assert killed["status"] == "killed"
+    assert failed["status"] == "failed"
+
+
+def test_killed_probe_error_names_the_signal() -> None:
+    import signal
+    import subprocess
+    import sys
+    from archway_benchmarks.typybench_archway_emit import _probe_exit_error
+
+    proc = subprocess.run([sys.executable, "-c",
+                           "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"])
+
+    assert _probe_exit_error("engine probe", proc.returncode) == (
+        "engine probe killed: signal=SIGKILL")
+    assert _probe_exit_error("engine probe", 3) == "engine probe failed: exit=3"
+    assert proc.returncode == -signal.SIGKILL
+
+
 def test_explicit_interpreter_is_passed_and_pinned(tmp_path, monkeypatch):
     import json
     import sys
