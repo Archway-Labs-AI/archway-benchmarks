@@ -137,6 +137,14 @@ def main() -> None:
     parser.add_argument("--max-total-seconds", type=int, default=14_400)
     parser.add_argument("--no-resume", action="store_true")
     parser.add_argument(
+        "--engine-revision",
+        help="the engine commit, for an engine tree without git metadata (such as an exported archive)",
+    )
+    parser.add_argument(
+        "--benchmarks-revision",
+        help="this repository's commit, for a tree without git metadata",
+    )
+    parser.add_argument(
         "--continue-after-incomplete",
         action="store_true",
         help=(
@@ -199,8 +207,8 @@ def main() -> None:
     args.output_root.mkdir(parents=True, exist_ok=True)
     predictions_root = args.output_root / "predictions"
     manifest_path = args.output_root / "manifest.json"
-    engine_revision = _git_revision(args.engine_worktree)
-    harness_revision = _git_revision(Path(__file__).resolve().parents[1])
+    engine_revision = args.engine_revision or _git_revision(args.engine_worktree)
+    harness_revision = args.benchmarks_revision or _git_revision(Path(__file__).resolve().parents[1])
     if manifest_path.exists() and not args.no_resume:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         expected_revisions = {

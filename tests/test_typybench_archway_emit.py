@@ -1269,3 +1269,39 @@ def test_large_module_manifest_reaches_worker_without_using_argv(tmp_path, monke
         runner=(sys.executable,), timeout=10)
     assert result == {'ok': True, 'manifest': expected}
     assert len(manifests) == 1 and not manifests[0].exists()
+
+
+def test_failure_readback_preserves_summary_identity_and_diagnostic_errors():
+    # Execute the actual isolated worker helper without importing its engine.
+    outer = ast.parse(inspect.getsource(_run_successor_repo_probe))
+    worker = next(
+        node.value.value for node in ast.walk(outer)
+        if isinstance(node, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "probe" for t in node.targets)
+    )
+    helper = next(
+        node for node in ast.parse(worker).body
+        if isinstance(node, ast.FunctionDef) and node.name == "failure_runtime_evidence"
+    )
+    def unavailable_scheduler(session):
+        raise RuntimeError("scheduler unavailable")
+    namespace = {"bounded_scheduler_snapshot": unavailable_scheduler}
+    exec(compile(ast.Module(body=[helper], type_ignores=[]), "worker", "exec"), namespace)
+    read = namespace["failure_runtime_evidence"]
+
+    class Session:
+        def invocation_summary_telemetry(self):
+            return ({"application_context": "context-1", "body_display_name": "pkg.fn"},)
+
+    evidence = read(Session(), True)
+    assert evidence["invocation_summaries"][0]["body_display_name"] == "pkg.fn"
+    assert evidence["diagnostic_errors"] == {"scheduler": "RuntimeError: scheduler unavailable"}
+    assert "invocation_summaries" not in read(Session(), False)
+
+    class FailedSession:
+        def invocation_summary_telemetry(self):
+            raise ValueError("telemetry unavailable")
+
+    assert read(FailedSession(), True)["diagnostic_errors"]["invocation_summaries"] == (
+        "ValueError: telemetry unavailable"
+    )

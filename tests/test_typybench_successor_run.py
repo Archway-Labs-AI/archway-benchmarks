@@ -73,3 +73,27 @@ def test_explicit_interpreter_is_passed_and_pinned(tmp_path, monkeypatch):
     manifest = json.loads((output / "manifest.json").read_text())
     assert calls[0]["runner"] == (sys.executable,)
     assert manifest["execution_configuration"]["runner"] == [sys.executable]
+
+
+def test_explicit_revisions_replace_git_lookup_for_exported_trees(tmp_path, monkeypatch):
+    import json
+    import sys
+    output = tmp_path / "run"
+    monkeypatch.setattr(_RUNNER, "available_repos", lambda _root: ["example"])
+    monkeypatch.setattr(_RUNNER, "untyped_source_root", lambda *_args: tmp_path)
+    monkeypatch.setattr(_RUNNER, "_python_file_count", lambda _root: 1)
+
+    def no_git(_root):
+        raise AssertionError("an explicit revision must not consult git")
+
+    monkeypatch.setattr(_RUNNER, "_git_revision", no_git)
+    monkeypatch.setattr(_RUNNER, "emit_archway_predictions", lambda **_kwargs: _stats({}))
+    monkeypatch.setattr(sys, "argv", [
+        "runner", str(tmp_path), str(output), str(tmp_path),
+        "--python-executable", sys.executable,
+        "--engine-revision", "e" * 40, "--benchmarks-revision", "b" * 40,
+    ])
+    _RUNNER.main()
+    manifest = json.loads((output / "manifest.json").read_text())
+    assert manifest["engine_revision"] == "e" * 40
+    assert manifest["harness_revision"] == "b" * 40
