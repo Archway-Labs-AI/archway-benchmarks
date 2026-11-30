@@ -196,12 +196,13 @@ def test_full_terminal_selection_includes_failure_fallbacks_but_not_live_runs():
         "partial": {"status": "partial"},
         "timeout": {"status": "timed_out"},
         "failure": {"status": "failed"},
+        "killed": {"status": "killed"},
         "live": {"status": "running"},
         "unknown": {"status": "unrecognized"},
     }}
     assert _MODULE._eligible_repositories(
         manifest, selected=None, include_partial=False, include_incomplete=True,
-    ) == ["complete", "failure", "partial", "timeout"]
+    ) == ["complete", "failure", "killed", "partial", "timeout"]
     assert _MODULE._eligible_repositories(
         manifest, selected={"timeout", "live"}, include_partial=False,
         include_incomplete=True,
