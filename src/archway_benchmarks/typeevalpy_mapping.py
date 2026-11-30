@@ -2,9 +2,9 @@
 
 This module is the **single source of truth** for the mapping between our
 internal `Location` model and TypeEvalPy's JSON schema
-(`docs/TypeEvalPy_JSON_schema.py` in the vendored repo). The harness adapter
+(`docs/TypeEvalPy_JSON_schema.py` in the vendored repo). The adapter
 `archway_benchmarks.benchmarks.typeevalpy` uses it to emit TypeEvalPy-shape
-records from harness predictions.
+records from its predictions.
 
 Self-contained: stdlib only, no archway_benchmarks-internal imports.
 
@@ -47,9 +47,9 @@ Kind = Literal["return", "parameter", "variable"]
 class MappedLocation:
     """Schema-neutral spine of a TypeEvalPy annotation site.
 
-    The harness's `archway_benchmarks.types.Location` carries the same fields
-    plus some harness-only metadata; we use a thin local dataclass here so
-    the upstream copy doesn't depend on the harness package.
+    `archway_benchmarks.types.Location` carries the same fields plus some
+    metadata of its own; a thin local dataclass keeps this module free of
+    package imports.
 
     `col` is **1-indexed** to match TypeEvalPy's GT convention — see the
     module docstring. If your engine emits ast-style 0-indexed columns,
