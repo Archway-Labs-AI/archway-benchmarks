@@ -11,8 +11,7 @@ from pathlib import Path
 import pytest
 
 from archway_benchmarks.pycg import (
-    _callee_display_name,
-    _inline_synthetic_frame_edges,
+    _inline_synthetic_frame_edges_with_evidence,
     _load_case_sources,
     _module_name_for_path,
     _successor_pycg_target_name,
@@ -28,6 +27,10 @@ from archway_benchmarks.pycg import (
     successor_archway_call_edge_result,
 )
 
+
+
+def _successor_result(edges: set[tuple[str, str]]) -> SuccessorEdgeResult:
+    return SuccessorEdgeResult(frozenset(edges), len(edges), 0, 0, 0, 0)
 
 def test_write_json_artifact_creates_missing_storage_namespace(tmp_path: Path) -> None:
     output = tmp_path / "external-store" / "runs" / "result.json"
@@ -293,46 +296,36 @@ def test_score_adjacency_lists_preserves_official_duplicate_recall_denominator()
     assert score.recall == 2 / 3
 
 
-def test_callee_display_name_renders_external_dependency_call():
-    assert (
-        _callee_display_name(
-            "sid:v1:external-dependency-call:streamlit.write",
-            {},
-        )
-        == "streamlit.write"
-    )
-
-
 def test_inline_synthetic_frame_edges_projects_comprehension_calls():
-    assert _inline_synthetic_frame_edges(
+    assert _inline_synthetic_frame_edges_with_evidence(
         {
             ("main", "main.<listcomp>"),
             ("main.<listcomp>", "main.func"),
             ("main.<listcomp>", "<builtin>.iter"),
             ("main.<listcomp>", "<builtin-method>.list.append"),
         }
-    ) == {("main", "main.func")}
+    )[0] == {("main", "main.func")}
 
 
 def test_inline_synthetic_frame_edges_handles_nested_comprehensions():
-    assert _inline_synthetic_frame_edges(
+    assert _inline_synthetic_frame_edges_with_evidence(
         {
             ("main", "main.<listcomp>"),
             ("main.<listcomp>", "main.<listcomp>.<listcomp>"),
             ("main.<listcomp>", "main.func1"),
             ("main.<listcomp>.<listcomp>", "main.func2"),
         }
-    ) == {("main", "main.func1"), ("main", "main.func2")}
+    )[0] == {("main", "main.func1"), ("main", "main.func2")}
 
 
 def test_inline_synthetic_frame_edges_filters_direct_implementation_helpers():
-    assert _inline_synthetic_frame_edges(
+    assert _inline_synthetic_frame_edges_with_evidence(
         {
             ("main", "<builtin>.iter"),
             ("main", "<**PyDict**>.update"),
             ("main", "main.func"),
         }
-    ) == {("main", "main.func")}
+    )[0] == {("main", "main.func")}
 
 
 def test_load_cases_reads_pycg_micro_layout(tmp_path: Path):
@@ -430,17 +423,12 @@ def test_run_archway_pycg_logs_case_progress_to_stderr(
 ):
     _write_case(tmp_path, "direct_calls", "call", {"main": ["main.f"]})
 
-    def fake_archway_call_edges(*args, **kwargs):
-        return {("main", "main.f")}
-
     monkeypatch.setattr(
-        "archway_benchmarks.pycg.archway_call_edges",
-        fake_archway_call_edges,
+        "archway_benchmarks.pycg.successor_archway_call_edge_result",
+        lambda *args, **kwargs: _successor_result({("main", "main.f")}),
     )
 
-    result = run_archway_pycg(
-        corpus_root=tmp_path, engine_root=tmp_path, edge_provider="legacy"
-    )
+    result = run_archway_pycg(corpus_root=tmp_path, engine_root=tmp_path)
 
     assert result.cases_ok == 1
     stderr = capsys.readouterr().err
@@ -456,14 +444,13 @@ def test_run_archway_pycg_selects_named_cases(
     _write_case(tmp_path, "direct_calls", "first", {"main": ["main.f"]})
     _write_case(tmp_path, "direct_calls", "second", {"main": ["main.f"]})
     monkeypatch.setattr(
-        "archway_benchmarks.pycg.archway_call_edges",
-        lambda *args, **kwargs: {("main", "main.f")},
+        "archway_benchmarks.pycg.successor_archway_call_edge_result",
+        lambda *args, **kwargs: _successor_result({("main", "main.f")}),
     )
 
     result = run_archway_pycg(
         corpus_root=tmp_path,
         engine_root=tmp_path,
-        edge_provider="legacy",
         case_names=("direct_calls/second",),
     )
 
@@ -483,32 +470,6 @@ def test_run_archway_pycg_rejects_unknown_named_case(tmp_path: Path) -> None:
         )
 
 
-def test_run_archway_pycg_forwards_callable_root_activation(
-    tmp_path: Path,
-    monkeypatch,
-):
-    _write_case(tmp_path, "direct_calls", "call", {"main": ["main.f"]})
-    observed = []
-
-    def fake_archway_call_edges(*args, **kwargs):
-        observed.append(kwargs["callable_root_activation"])
-        return {("main", "main.f")}
-
-    monkeypatch.setattr(
-        "archway_benchmarks.pycg.archway_call_edges",
-        fake_archway_call_edges,
-    )
-
-    run_archway_pycg(
-        corpus_root=tmp_path,
-        engine_root=tmp_path,
-        callable_root_activation="all",
-        edge_provider="legacy",
-    )
-
-    assert observed == ["all"]
-
-
 def test_run_archway_pycg_timeout_marks_case_without_predictions(
     tmp_path: Path,
     monkeypatch,
@@ -517,20 +478,19 @@ def test_run_archway_pycg_timeout_marks_case_without_predictions(
         pytest.skip("timeout test requires fork multiprocessing support")
     _write_case(tmp_path, "direct_calls", "call", {"main": ["main.f"]})
 
-    def slow_archway_call_edges(*args, **kwargs):
+    def slow_successor(*args, **kwargs):
         time.sleep(1)
-        return {("main", "main.f")}
+        return _successor_result({("main", "main.f")})
 
     monkeypatch.setattr(
-        "archway_benchmarks.pycg.archway_call_edges",
-        slow_archway_call_edges,
+        "archway_benchmarks.pycg.successor_archway_call_edge_result",
+        slow_successor,
     )
 
     result = run_archway_pycg(
         corpus_root=tmp_path,
         engine_root=tmp_path,
         case_timeout_seconds=0.05,
-        edge_provider="legacy",
     )
 
     assert result.cases_ok == 0
@@ -571,7 +531,6 @@ def test_successor_timeout_retains_latest_progress_evidence(
         corpus_root=tmp_path,
         engine_root=tmp_path,
         case_timeout_seconds=0.1,
-        edge_provider="successor",
     )
 
     assert result.cases[0].status == "timeout"
@@ -616,7 +575,6 @@ def test_successor_timeout_does_not_merge_stale_session_fields(
         corpus_root=tmp_path,
         engine_root=tmp_path,
         case_timeout_seconds=0.1,
-        edge_provider="successor",
     )
 
     assert result.cases[0].analysis_evidence == {
@@ -633,14 +591,14 @@ def test_timeout_kills_worker_that_ignores_termination(
         pytest.skip("timeout test requires fork multiprocessing support")
     _write_case(tmp_path, "direct_calls", "call", {"main": ["main.f"]})
 
-    def uncooperative_archway_call_edges(*args, **kwargs):
+    def uncooperative_successor(*args, **kwargs):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         time.sleep(10)
-        return {("main", "main.f")}
+        return _successor_result({("main", "main.f")})
 
     monkeypatch.setattr(
-        "archway_benchmarks.pycg.archway_call_edges",
-        uncooperative_archway_call_edges,
+        "archway_benchmarks.pycg.successor_archway_call_edge_result",
+        uncooperative_successor,
     )
 
     started = time.monotonic()
@@ -648,7 +606,6 @@ def test_timeout_kills_worker_that_ignores_termination(
         corpus_root=tmp_path,
         engine_root=tmp_path,
         case_timeout_seconds=0.05,
-        edge_provider="legacy",
     )
 
     assert time.monotonic() - started < 2
@@ -677,7 +634,6 @@ def test_successor_error_retains_terminal_evidence(
         corpus_root=tmp_path,
         engine_root=tmp_path,
         case_timeout_seconds=1,
-        edge_provider="successor",
     )
 
     assert result.cases[0].status == "error"
@@ -687,7 +643,7 @@ def test_successor_error_retains_terminal_evidence(
     }
 
 
-def test_run_archway_pycg_uses_successor_provider_by_default(
+def test_run_archway_pycg_scores_successor_edges(
     tmp_path: Path,
     monkeypatch,
 ):
@@ -705,8 +661,6 @@ def test_run_archway_pycg_uses_successor_provider_by_default(
     assert result.score.true_positive == 1
     assert result.score.false_positive == 0
     assert result.score.false_negative == 0
-    assert result.edge_provider == "successor"
-    assert result.to_jsonable()["edge_provider"] == "successor"
 
 
 def test_run_archway_pycg_forwards_successor_callee_summary_policy(
@@ -743,26 +697,6 @@ def test_root_package_init_receives_nonempty_module_name(tmp_path: Path):
     init.write_text("", encoding="utf-8")
 
     assert _module_name_for_path(init, package_root) == "relative_case"
-
-
-def test_lambda_display_numbering_is_per_lexical_scope():
-    from types import SimpleNamespace
-    from archway_benchmarks.pycg import _function_display_names
-    def function(body, name, parent=None):
-        return SimpleNamespace(body_id=body, name=name, lexical_parent_body_id=parent)
-    functions = iter([
-        function("f", "f"), function("f1", "<lambda>", "f"),
-        function("g", "g"), function("g1", "<lambda>", "g"),
-        function("g2", "<lambda>", "g"), function("nested", "<lambda>", "g1"),
-        function("m1", "<lambda>"), function("m2", "<lambda>"),
-    ])
-    names = _function_display_names("module", functions, SimpleNamespace(method_owners={}))
-    assert names == {
-        "f": "module.f", "f1": "module.f.<lambda1>",
-        "g": "module.g", "g1": "module.g.<lambda1>",
-        "g2": "module.g.<lambda2>", "nested": "module.g.<lambda1>.<lambda1>",
-        "m1": "module.<lambda1>", "m2": "module.<lambda2>",
-    }
 
 
 def test_successor_lambda_projection_uses_full_callable_inventory():

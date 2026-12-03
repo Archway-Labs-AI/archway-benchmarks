@@ -11,9 +11,8 @@ data/macro-benchmark/ground-truth-cgs/<project>.json
 
 The scorer is intentionally graph-shaped rather than annotation-shaped. It
 reports edge precision/recall/F1 with explicit case and edge denominators.
-Archway predictions are produced from Archway call-relation surfaces when
-available; structural name hints remain diagnostic and are not claim-grade
-semantic call targets.
+Archway predictions are the call targets reported by one diagram-only successor
+analysis session per case.
 """
 
 from __future__ import annotations
@@ -32,14 +31,13 @@ import traceback
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Literal, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from archway_benchmarks.successor_runtime_evidence import (
     callable_runtime_evidence,
 )
 
 Edge = tuple[str, str]
-EdgeProvider = Literal["successor", "coordinated", "legacy"]
 
 
 class PyCGCaseExecutionError(RuntimeError):
@@ -162,7 +160,6 @@ class PyCGRunResult:
     suite: str
     corpus_root: str
     engine_root: str | None
-    edge_provider: EdgeProvider
     cases_total: int
     cases_attempted: int
     cases_ok: int
@@ -179,7 +176,6 @@ class PyCGRunResult:
             "suite": self.suite,
             "corpus_root": self.corpus_root,
             "engine_root": self.engine_root,
-            "edge_provider": self.edge_provider,
             "cases_total": self.cases_total,
             "cases_attempted": self.cases_attempted,
             "cases_ok": self.cases_ok,
@@ -437,11 +433,7 @@ def run_archway_pycg(
     suite: str = "micro",
     limit: int | None = None,
     case_names: tuple[str, ...] = (),
-    include_diagnostic_name_hints: bool = False,
-    analysis_product: str = "standalone",
-    callable_root_activation: str = "off",
     case_timeout_seconds: float | None = None,
-    edge_provider: EdgeProvider = "successor",
     successor_record_events: bool = False,
     successor_record_telemetry: bool = True,
     successor_summarize_callee_results: bool = False,
@@ -495,11 +487,7 @@ def run_archway_pycg(
             produced = _archway_call_edges_with_timeout(
                 case,
                 engine_root=engine_root,
-                include_diagnostic_name_hints=include_diagnostic_name_hints,
-                analysis_product=analysis_product,
-                callable_root_activation=callable_root_activation,
                 case_timeout_seconds=case_timeout_seconds,
-                edge_provider=edge_provider,
                 successor_record_events=successor_record_events,
                 successor_record_telemetry=successor_record_telemetry,
                 successor_summarize_callee_results=(
@@ -510,12 +498,8 @@ def run_archway_pycg(
                     successor_partial_graph_checkpoint_seconds
                 ),
             )
-            if isinstance(produced, SuccessorEdgeResult):
-                predicted = set(produced.edges)
-                analysis_evidence = produced.evidence
-            else:
-                predicted = produced
-                analysis_evidence = {}
+            predicted = set(produced.edges)
+            analysis_evidence = produced.evidence
             # Scored exactly as the engine reported them. Spelling differences from
             # PyCG's vocabulary are reviewed answer-key matters (adjudications/),
             # never resolved here by consulting the expected graph.
@@ -563,7 +547,6 @@ def run_archway_pycg(
         suite=suite,
         corpus_root=str(corpus_root),
         engine_root=str(engine_root) if engine_root is not None else None,
-        edge_provider=edge_provider,
         cases_total=len(cases),
         cases_attempted=len(cases),
         cases_ok=sum(1 for result in results if result.status == "ok"),
@@ -588,25 +571,17 @@ def _archway_call_edges_with_timeout(
     case: PyCGCase,
     *,
     engine_root: Path,
-    include_diagnostic_name_hints: bool,
-    analysis_product: str,
-    callable_root_activation: str,
     case_timeout_seconds: float | None,
-    edge_provider: EdgeProvider,
     successor_record_events: bool,
     successor_record_telemetry: bool,
     successor_summarize_callee_results: bool,
     successor_sampling_rate_hz: float | None = None,
     successor_partial_graph_checkpoint_seconds: float | None = None,
-) -> set[Edge] | SuccessorEdgeResult:
+) -> SuccessorEdgeResult:
     if case_timeout_seconds is None:
         return _produce_archway_call_edges(
             case,
             engine_root=engine_root,
-            include_diagnostic_name_hints=include_diagnostic_name_hints,
-            analysis_product=analysis_product,
-            callable_root_activation=callable_root_activation,
-            edge_provider=edge_provider,
             successor_record_events=successor_record_events,
             successor_record_telemetry=successor_record_telemetry,
             successor_summarize_callee_results=(
@@ -628,10 +603,6 @@ def _archway_call_edges_with_timeout(
             result_queue,
             case,
             engine_root,
-            include_diagnostic_name_hints,
-            analysis_product,
-            callable_root_activation,
-            edge_provider,
             successor_record_events,
             successor_record_telemetry,
             successor_summarize_callee_results,
@@ -731,10 +702,6 @@ def _archway_call_edges_worker(
     result_queue: multiprocessing.queues.Queue,
     case: PyCGCase,
     engine_root: Path,
-    include_diagnostic_name_hints: bool,
-    analysis_product: str,
-    callable_root_activation: str,
-    edge_provider: EdgeProvider,
     successor_record_events: bool,
     successor_record_telemetry: bool,
     successor_summarize_callee_results: bool,
@@ -745,10 +712,6 @@ def _archway_call_edges_worker(
         predicted = _produce_archway_call_edges(
             case,
             engine_root=engine_root,
-            include_diagnostic_name_hints=include_diagnostic_name_hints,
-            analysis_product=analysis_product,
-            callable_root_activation=callable_root_activation,
-            edge_provider=edge_provider,
             successor_record_events=successor_record_events,
             successor_record_telemetry=successor_record_telemetry,
             successor_summarize_callee_results=(
@@ -775,53 +738,25 @@ def _produce_archway_call_edges(
     case: PyCGCase,
     *,
     engine_root: Path,
-    include_diagnostic_name_hints: bool,
-    analysis_product: str,
-    callable_root_activation: str,
-    edge_provider: EdgeProvider,
     successor_record_events: bool,
     successor_record_telemetry: bool,
     successor_summarize_callee_results: bool,
     successor_sampling_rate_hz: float | None = None,
     successor_partial_graph_checkpoint_seconds: float | None = None,
     successor_progress: Callable[[dict[str, object]], None] | None = None,
-) -> set[Edge] | SuccessorEdgeResult:
-    if edge_provider == "successor":
-        return successor_archway_call_edge_result(
-            case,
-            engine_root=engine_root,
-            record_events=successor_record_events,
-            record_telemetry=successor_record_telemetry,
-            progress=successor_progress,
-            summarize_callee_results=successor_summarize_callee_results,
-            sampling_rate_hz=successor_sampling_rate_hz,
-            partial_graph_checkpoint_seconds=(
-                successor_partial_graph_checkpoint_seconds
-            ),
-        )
-    if edge_provider == "coordinated":
-        return coordinated_archway_call_edges(case, engine_root=engine_root)
-    if edge_provider == "legacy":
-        return archway_call_edges(
-            case,
-            engine_root=engine_root,
-            include_diagnostic_name_hints=include_diagnostic_name_hints,
-            analysis_product=analysis_product,
-            callable_root_activation=callable_root_activation,
-        )
-    raise ValueError(f"unknown edge provider: {edge_provider}")
-
-
-def successor_archway_call_edges(
-    case: PyCGCase,
-    *,
-    engine_root: Path,
-) -> set[Edge]:
-    """Project only diagram-successor call-target facts into PyCG edges."""
-
-    return set(successor_archway_call_edge_result(
-        case, engine_root=engine_root
-    ).edges)
+) -> SuccessorEdgeResult:
+    return successor_archway_call_edge_result(
+        case,
+        engine_root=engine_root,
+        record_events=successor_record_events,
+        record_telemetry=successor_record_telemetry,
+        progress=successor_progress,
+        summarize_callee_results=successor_summarize_callee_results,
+        sampling_rate_hz=successor_sampling_rate_hz,
+        partial_graph_checkpoint_seconds=(
+            successor_partial_graph_checkpoint_seconds
+        ),
+    )
 
 
 def successor_archway_call_edge_result(
@@ -1888,195 +1823,6 @@ def _attach_source_line(
     }
 
 
-def coordinated_archway_call_edges(
-    case: PyCGCase,
-    *,
-    engine_root: Path,
-) -> set[Edge]:
-    """Project the demand-driven semantic graph into PyCG's edge vocabulary."""
-
-    if not engine_root.exists():
-        raise FileNotFoundError(f"engine root not found: {engine_root}")
-    engine_text = str(engine_root)
-    if engine_text not in sys.path:
-        sys.path.insert(0, engine_text)
-
-    from sd_core.analysis.runtime.call_targets import (
-        BoundMethod,
-        BuiltinBoundary,
-        ClassConstruction,
-        ExternalSummaryBoundary,
-        LocalFunction,
-    )
-    from sd_core.analysis.runtime.contracts import BoundarySubject, ModuleKey
-    from sd_core.analysis.runtime.semantic_call_graph import (
-        EntrySeed,
-        SemanticCallGraphRequest,
-        SemanticCallGraphRuntime,
-    )
-    from sd_core.runners.contextual_call_resolution import (
-        build_python_program_callable_indexes,
-    )
-
-    sources = _load_case_sources(case)
-    program = build_python_program_callable_indexes(sources)
-    root_modules = _coordinated_root_modules(case, sources)
-    roots = tuple(
-        EntrySeed(
-            f"module:{module_name}",
-            BoundarySubject(
-                ModuleKey("workspace:program", module_name),
-                f"{module_name}:<module>",
-            ),
-        )
-        for module_name in root_modules
-    )
-    result = SemanticCallGraphRuntime(program).build(SemanticCallGraphRequest(
-        program.revision,
-        roots,
-        requester=f"pycg:{case.suite}:{case.suite_path}",
-    ))
-    declared_initializers = {
-        boundary.declaration
-        for boundary, _parameters in program.signatures
-        if boundary.declaration.endswith(".__init__")
-    }
-    edges: set[Edge] = set()
-    for edge in result.edges:
-        caller = _coordinated_local_display_name(edge.caller.boundary.declaration)
-        target = edge.target
-        if isinstance(target, (LocalFunction, BoundMethod)):
-            callee = _coordinated_local_display_name(target.boundary.declaration)
-        elif isinstance(target, ClassConstruction):
-            initializer = f"{target.boundary.declaration}.__init__"
-            callee = (
-                _coordinated_local_display_name(initializer)
-                if initializer in declared_initializers
-                else None
-            )
-        elif isinstance(target, BuiltinBoundary):
-            qualified = target.boundary.qualified_name.removeprefix("builtins.")
-            callee = f"<builtin>.{qualified}"
-        elif isinstance(target, ExternalSummaryBoundary):
-            callee = target.boundary.qualified_name
-        else:
-            callee = None
-        if callee is not None:
-            edges.add((caller, callee))
-    return edges
-
-
-def _coordinated_root_modules(
-    case: PyCGCase,
-    sources: Mapping[str, str],
-) -> tuple[str, ...]:
-    if case.suite == "micro" and "main" in sources:
-        return ("main",)
-    return tuple(sorted(sources))
-
-
-def _coordinated_local_display_name(declaration: str) -> str:
-    module_name, local_name = declaration.split(":", 1)
-    return module_name if local_name == "<module>" else f"{module_name}.{local_name}"
-
-
-def archway_call_edges(
-    case: PyCGCase,
-    *,
-    engine_root: Path,
-    include_diagnostic_name_hints: bool = False,
-    analysis_product: str = "standalone",
-    callable_root_activation: str = "off",
-    callable_root_body_ids: frozenset[str] | None = None,
-) -> set[Edge]:
-    """Project Archway call-relation facts to PyCG edge strings.
-
-    This is intentionally thin. It imports the engine from ``engine_root`` and
-    reads Archway's call relation. It does not parse Python source directly to
-    invent edges.
-    """
-
-    if not engine_root.exists():
-        raise FileNotFoundError(f"engine root not found: {engine_root}")
-    engine_text = str(engine_root)
-    if engine_text not in sys.path:
-        sys.path.insert(0, engine_text)
-
-    from sd_core.analysis.callloops.call_relation import project_call_relation
-    from sd_core.analysis.callloops.runner import analyze_morphism
-    from sd_core.runners.types import analyze_program_result
-    from sd_core.tooling.harness import ProgramResult
-
-    sources = _load_case_sources(case)
-    program = ProgramResult.from_sources(sources)
-    edges: set[Edge] = set()
-    program_run = analyze_program_result(
-        program,
-        body_summary_consumption="safe",
-        analysis_product=analysis_product,
-        external_from_import_fallback=True,
-        callable_root_activation=callable_root_activation,
-        callable_root_body_ids=callable_root_body_ids,
-    )
-    structural_runs = {
-        module_name: analyze_morphism(
-            translation.morphism,
-            registry=program_run.modules[module_name].target.registry,
-        )
-        for module_name, translation in sorted(program.modules.items())
-        if module_name in program_run.modules
-        and program_run.modules[module_name].target.registry is not None
-    }
-    function_names: dict[str, str] = {}
-    for module_name, structural in structural_runs.items():
-        type_run = program_run.modules[module_name]
-        function_names.update(
-            _function_display_names(module_name, structural.functions, type_run.target)
-        )
-
-    for module_name, structural in sorted(structural_runs.items()):
-        type_run = program_run.modules.get(module_name)
-        if type_run is None:
-            continue
-        registry = type_run.target.registry
-        if registry is None:
-            continue
-        projection = project_call_relation(
-            structural,
-            seed_id=f"sid:v1:pycg-seed:{case.suite_path}:{module_name}",
-            context_id=f"sid:v1:pycg-context:{case.suite_path}:module-load",
-            registry=registry,
-        )
-        for edge in projection.edges:
-            if edge.precision in {"name_hint", "unresolved"}:
-                if not include_diagnostic_name_hints:
-                    continue
-                caller = (
-                    module_name
-                    if edge.caller_body_id is None
-                    else function_names.get(edge.caller_body_id)
-                )
-                if caller is None:
-                    continue
-                for callee_id in edge.callee_body_ids:
-                    callee = function_names.get(callee_id)
-                    if callee is not None:
-                        edges.add((caller, callee))
-                continue
-            caller = (
-                module_name
-                if edge.caller_body_id is None
-                else function_names.get(edge.caller_body_id)
-            )
-            if caller is None:
-                continue
-            for callee_id in edge.callee_body_ids:
-                callee = _callee_display_name(callee_id, function_names)
-                if callee is not None:
-                    edges.add((caller, callee))
-    return _inline_synthetic_frame_edges(edges)
-
-
 def _load_case_sources(case: PyCGCase) -> dict[str, str]:
     sources: dict[str, str] = {}
     for path in case.source_paths:
@@ -2117,23 +1863,6 @@ _SYNTHETIC_FRAME_NAMES = frozenset(
         "<genexpr>",
     }
 )
-
-
-def _inline_synthetic_frame_edges(
-    edges: Iterable[tuple[str, str]],
-) -> set[tuple[str, str]]:
-    """Project compiler-generated expression frames onto source callers.
-
-    Archway's semantic call relation exposes implementation frames such as
-    ``main.<listcomp>`` because those frames exist in the translated IR. PyCG's
-    source-call graph format attributes calls inside comprehensions to the
-    enclosing source scope. This post-process is intentionally display-only: it
-    rewrites existing edges through synthetic frames and does not create targets
-    that were not present in the semantic readout.
-    """
-
-    projected, _lineage = _inline_synthetic_frame_edges_with_evidence(edges)
-    return projected
 
 
 def _inline_synthetic_frame_edges_with_evidence(
@@ -2233,117 +1962,6 @@ def _successor_pycg_target_name(name: str) -> str:
     return name
 
 
-def _callee_display_name(
-    callee_id: str,
-    function_names: Mapping[str, str],
-) -> str | None:
-    if callee_id.startswith("sid:v1:external-dependency-call:"):
-        return callee_id.removeprefix("sid:v1:external-dependency-call:")
-    if callee_id.startswith("sid:v1:builtin:"):
-        return f"<builtin>.{callee_id.removeprefix('sid:v1:builtin:')}"
-    if callee_id.startswith("sid:v1:builtin-method:"):
-        rest = callee_id.removeprefix("sid:v1:builtin-method:")
-        receiver, _, method = rest.partition(":")
-        pycg_receiver = {
-            "dict": "<**PyDict**>",
-            "str": "<**PyStr**>",
-        }.get(receiver)
-        if pycg_receiver is None:
-            return f"<builtin-method>.{receiver}.{method}"
-        return f"{pycg_receiver}.{method}"
-    if callee_id.startswith("sid:v1:external-dependency-call:"):
-        return callee_id.removeprefix("sid:v1:external-dependency-call:")
-    return function_names.get(callee_id)
-
-
-def _method_owner_name(target: object, body_id: str) -> str | None:
-    owners = getattr(target, "method_owners", {})
-    owner = owners.get(body_id) if isinstance(owners, dict) else None
-    name = getattr(owner, "name", None)
-    return name if isinstance(name, str) and name else None
-
-
-def _function_display_names(
-    module_name: str,
-    functions: Iterable[object],
-    target: object,
-) -> dict[str, str]:
-    functions = tuple(functions)
-    by_id = {
-        getattr(function, "body_id"): function
-        for function in functions
-        if isinstance(getattr(function, "body_id", None), str)
-    }
-    lambda_names: dict[str, str] = {}
-    lambda_indices: dict[tuple[str | None, str | None], int] = {}
-    for function in functions:
-        body_id = getattr(function, "body_id", None)
-        if not isinstance(body_id, str):
-            continue
-        if getattr(function, "name", None) == "<lambda>":
-            # PyCG numbers lambdas within their lexical scope, not globally
-            # across a module. The engine supplies the parent identity.
-            parent = getattr(function, "lexical_parent_body_id", None)
-            scope = (parent, _method_owner_name(target, body_id))
-            lambda_indices[scope] = lambda_indices.get(scope, 0) + 1
-            lambda_names[body_id] = f"<lambda{lambda_indices[scope]}>"
-
-    resolved: dict[str, str] = {}
-    resolving: set[str] = set()
-
-    def resolve(body_id: str) -> str | None:
-        if body_id in resolved:
-            return resolved[body_id]
-        if body_id in resolving:
-            return None
-        function = by_id.get(body_id)
-        if function is None:
-            return None
-        resolving.add(body_id)
-        raw_name = getattr(function, "name", None)
-        if not isinstance(raw_name, str) or not raw_name:
-            resolving.remove(body_id)
-            return None
-        function_name = lambda_names.get(body_id, raw_name)
-        lexical_parent = getattr(function, "lexical_parent_body_id", None)
-        parent_name = (
-            resolve(lexical_parent)
-            if isinstance(lexical_parent, str)
-            else None
-        )
-        if parent_name is not None:
-            display = f"{parent_name}.{function_name}"
-        else:
-            display = _qualify_function_name(
-                module_name,
-                function_name,
-                owner_name=_method_owner_name(target, body_id),
-            )
-        resolving.remove(body_id)
-        resolved[body_id] = display
-        return display
-
-    for body_id in by_id:
-        resolve(body_id)
-    return resolved
-
-
-def _qualify_function_name(
-    module_name: str,
-    function_name: str,
-    *,
-    owner_name: str | None = None,
-) -> str:
-    if function_name.startswith(module_name + "."):
-        return function_name
-    if owner_name is not None:
-        owner = owner_name
-        if owner.startswith(module_name + "."):
-            owner = owner.removeprefix(module_name + ".")
-        return f"{module_name}.{owner}.{function_name}"
-    return f"{module_name}.{function_name}"
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m archway_benchmarks.pycg")
     parser.add_argument("--corpus-root", required=True)
@@ -2364,43 +1982,6 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "Optional per-case wall-clock timeout. Timed-out cases are recorded "
             "with status=timeout and zero predicted edges; the run continues."
-        ),
-    )
-    parser.add_argument(
-        "--edge-provider",
-        choices=("successor", "coordinated", "legacy"),
-        default="successor",
-        help=(
-            "Call-edge producer. successor uses the diagram-only fact runtime; "
-            "coordinated is the quarantined source-index runtime; legacy "
-            "projects the reduced-product call relation."
-        ),
-    )
-    parser.add_argument(
-        "--analysis-product",
-        choices=("standalone", "type_requirements_product"),
-        default="standalone",
-        help=(
-            "Archway program analysis product mode. The default preserves the "
-            "legacy program-level type runner; type_requirements_product runs "
-            "the fuller reduced-product participant path."
-        ),
-    )
-    parser.add_argument(
-        "--callable-root-activation",
-        choices=("off", "all"),
-        default="off",
-        help=(
-            "Opt-in engine root policy. 'all' analyzes every uncalled "
-            "parameter-bearing source callable with conservative arguments."
-        ),
-    )
-    parser.add_argument(
-        "--include-diagnostic-name-hints",
-        action="store_true",
-        help=(
-            "Include structural name-hint edges. These are diagnostic only and "
-            "must not be treated as claim-grade semantic call targets."
         ),
     )
     parser.add_argument(
@@ -2454,11 +2035,7 @@ def main(argv: list[str] | None = None) -> int:
         suite=args.suite,
         limit=args.limit,
         case_names=tuple(args.case),
-        include_diagnostic_name_hints=args.include_diagnostic_name_hints,
-        analysis_product=args.analysis_product,
-        callable_root_activation=args.callable_root_activation,
         case_timeout_seconds=args.case_timeout_seconds,
-        edge_provider=args.edge_provider,
         successor_record_events=args.successor_record_events,
         successor_record_telemetry=not args.no_successor_telemetry,
         successor_summarize_callee_results=(
