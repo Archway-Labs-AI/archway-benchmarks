@@ -91,9 +91,28 @@ archway-bench regenerate-baselines --tools headergen jedi scalpel --benchmarks m
 archway-bench baselines-report
 ```
 
-The in-process engine backend is `src/archway_benchmarks/engines/successor_archway.py`; the PyCG
-runner is `src/archway_benchmarks/pycg.py`. Initialize the TypeEvalPy submodule before using the
-CLI, because its scorer is imported at start-up.
+The in-process engine backend is `src/archway_benchmarks/engines/successor_archway.py`. Initialize
+the TypeEvalPy submodule before using the CLI, because its scorer is imported at start-up.
+
+### Running each suite against an engine checkout
+
+Each suite has one runner and one scorer:
+
+```bash
+# TypeEvalPy (micro, or --benchmark typeevalpy_autogen)
+archway-bench run --benchmark typeevalpy --engine successor \
+    --corpus-root <TypeEvalPy>/micro-benchmark/python_features --db runs.db
+
+# PyCG (micro or macro); writes one JSON result with per-case scores
+python -m archway_benchmarks.pycg --corpus-root <pycg-corpus> --engine-root <engine> \
+    --suite micro --output result.json --case-timeout-seconds 120
+
+# TypyBench: emit annotated sources, then score them with TypyBench's scorer
+python scripts/typybench_successor_run.py <typybenchdata> <run-dir> <engine>
+python scripts/typybench_successor_score.py <run-dir> <typybenchdata> <TypyBench>
+```
+
+Pass `--help` to any of them for the full options.
 
 ## Attribution
 
