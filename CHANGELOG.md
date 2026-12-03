@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Removed
+- BugsInPy: the loader, scorer, repair seam, bucketer, flagger, manifest, report, `bugsinpy-*` CLI subcommands, their `store.py` tables, tests, fixtures, `docs/BUGSINPY.md`, and the `extras/BugsInPy` submodule. Its driver depended on engine modules that no longer exist.
+- PyCG `coordinated` and `legacy` edge providers, with the `--edge-provider`, `--analysis-product`, `--callable-root-activation` and `--include-diagnostic-name-hints` options they alone used. Both imported engine modules that no longer exist; the diagram-only successor provider is the only one, and PyCG results no longer carry an `edge_provider` field. The committed `pycg-coordinated-micro-*.json` outputs of the removed provider are removed with it.
+- `archway_config.py` (`ARCHWAY_SERVER_URL`), which nothing used.
+- `scripts/typeevalpy_successor_checkpoint.py`, a second TypeEvalPy runner; `archway-bench run --engine successor` is the one entry point.
 - Team-internal benchmark workflow extracted to the private `Archway-Labs-AI/archway-bench-internal` package: `iterate` / `progress` / `report` subcommands, `engine_pin.py` (verified-pin worktree machinery), `reports.py` (per-run detail markdown writer), `test_engine_pin.py`, and the nine `scripts/bugsinpy_*.py` investigation probes. The public CLI now focuses on its actual purpose: score benchmarks, reproduce baselines, browse runs. Internal users install the sibling package: `pip install -e ../archway-bench-internal` → `archway-bench-i iterate ...`.
 
 ### Changed
