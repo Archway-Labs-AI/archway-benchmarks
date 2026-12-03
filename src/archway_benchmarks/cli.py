@@ -1,4 +1,4 @@
-"""Top-level CLI: `archway-bench run | score | runs | export | serve | manifest | regenerate-baselines | baselines-report` (plus `bugsinpy-*`).
+"""Top-level CLI: `archway-bench run | score | runs | export | serve | manifest | regenerate-baselines | baselines-report`.
 
 Engines and benchmarks are pluggable by name. The harness ships a stub backend
 that exercises the full pipeline without requiring a real analysis engine.
@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from archway_benchmarks import bugsinpy_cli
 from archway_benchmarks.benchmarks import TypeEvalPyAutogenBenchmark, TypeEvalPyBenchmark
 from archway_benchmarks.benchmarks.base import Benchmark
 from archway_benchmarks.engines.base import AnalysisEngine, TranslationEngine
@@ -122,9 +121,6 @@ def main(argv: list[str] | None = None) -> int:
     p_manifest = sub.add_parser("manifest", help="Regenerate the corpus manifest")
     p_manifest.add_argument("--output", "-o", default="corpus_manifest.json")
 
-    # BugsInPy (parallel benchmark): bugsinpy-manifest|detect|repair|progress.
-    bugsinpy_cli.register(sub)
-
     p_regen = sub.add_parser(
         "regenerate-baselines",
         help="Re-run published baselines against the current GT (Phase 1 work).",
@@ -171,9 +167,6 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_serve(args)
     if args.cmd == "manifest":
         return _cmd_manifest(args)
-    bugsinpy_rv = bugsinpy_cli.dispatch(args)
-    if bugsinpy_rv is not None:
-        return bugsinpy_rv
     if args.cmd == "regenerate-baselines":
         return _cmd_regenerate(args)
     if args.cmd == "baselines-report":

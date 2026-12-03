@@ -83,9 +83,7 @@ Document new benchmarks in `docs/` with:
 
 1. **Target** — what the benchmark measures and where it came from.
 2. **Vendoring choice** — which upstream commit/fork the submodule pins to and why.
-3. **Scoring** — which of the benchmark's scoring modes are wired in and how to invoke them via `archway-bench`.
-
-`docs/BUGSINPY.md` is the worked example for those notes.
+3. **Scoring** — which of the benchmark's scoring modes are wired in and how to invoke them.
 
 ## Pull Request Process
 
