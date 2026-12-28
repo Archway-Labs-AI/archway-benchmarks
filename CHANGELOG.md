@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Public CLI surface is now: `run` / `score` / `runs` / `export` / `serve` / `manifest` / `regenerate-baselines` / `baselines-report` / `bugsinpy-*` (manifest|detect|repair|progress|bucket|adjudicate|bucket-report|flagger).
 - Submodule renamed from `vendor/TypeEvalPy/` to `extras/TypeEvalPy/` and retargeted to the `Archway-Labs-AI/TypeEvalPy` fork (our own modifications live on feature branches there; `main` tracks upstream).
 - CONTRIBUTING.md rewritten to describe the actual benchmark layout (`extras/<name>/` + adapter under `benchmarks/<name>.py`); the unused `suites/` scaffold removed.
-- Python version baseline tightened to 3.11+ across pyproject, README, CONTRIBUTING, and CI.
+- Python version baseline raised to 3.14+, the engine's own, across pyproject, README, CONTRIBUTING, and CI.
 - License declaration in pyproject corrected from MIT to Apache-2.0 to match LICENSE / NOTICE / README.
 
 ### Added
