@@ -11,7 +11,7 @@ static-analysis benchmarks, and re-running the field on current ground truth so 
 honest and comparable.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-1f3a5f)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.11%2B-1f3a5f)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.14%2B-1f3a5f)](https://www.python.org/)
 [![Archway](https://img.shields.io/badge/archway--labs.ai-0a66c2)](https://archway-labs.ai)
 
 </div>
@@ -68,7 +68,7 @@ git clone git@github.com:Archway-Labs-AI/archway-benchmarks.git
 cd archway-benchmarks
 git submodule update --init --recursive
 
-# Install the harness (Python 3.11+)
+# Install the harness (Python 3.14+)
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
